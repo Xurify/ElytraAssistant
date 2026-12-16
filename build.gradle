@@ -1,6 +1,17 @@
 plugins {
     id 'fabric-loom' version '1.7-SNAPSHOT'
     id 'maven-publish'
+    id 'com.diffplug.spotless' version '6.25.0'
+}
+
+spotless {
+    java {
+        googleJavaFormat()
+    }
+    json {
+        target 'src/**/*.json'
+        simple().indentWithSpaces(2)
+    }
 }
 
 version = project.mod_version
@@ -33,13 +44,57 @@ dependencies {
     modImplementation("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
         exclude(group: "net.fabricmc.fabric-api")
     }
+
+    testImplementation platform("org.junit:junit-bom:5.11.4")
+    testImplementation "org.junit.jupiter:junit-jupiter"
+    testImplementation "com.google.code.gson:gson:2.10.1"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+    useJUnitPlatform()
 }
 
 processResources {
     inputs.property "version", project.version
+    inputs.property "cloth_config_version", project.cloth_config_version
+    inputs.property "modmenu_version", project.modmenu_version
     filesMatching("fabric.mod.json") {
-        expand "version": project.version
+        expand(
+            "version": project.version,
+            "cloth_config_version": project.cloth_config_version,
+            "modmenu_version": project.modmenu_version
+        )
     }
+}
+
+tasks.register("verifyModMetadata") {
+    dependsOn tasks.named("processResources")
+    doLast {
+        def generatedMetadata = file("${buildDir}/resources/main/fabric.mod.json")
+        if (!generatedMetadata.exists()) {
+            throw new GradleException("Generated fabric.mod.json not found at ${generatedMetadata}")
+        }
+        def metadata = generatedMetadata.getText("UTF-8")
+        def expectedEntries = [
+            "\"version\": \"${project.version}\"",
+            "\"1.21\"",
+            "\"1.21.1\"",
+            "\"cloth-config\": \">=${project.cloth_config_version}\"",
+            "\"modmenu\": \">=${project.modmenu_version}\"",
+            "\"environment\": \"client\"",
+            "\"license\": \"MIT\""
+        ]
+        expectedEntries.each { entry ->
+            if (!metadata.contains(entry)) {
+                throw new GradleException("Generated fabric.mod.json is missing ${entry}")
+            }
+        }
+    }
+}
+
+tasks.named("check") {
+    dependsOn tasks.named("verifyModMetadata")
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -80,7 +135,6 @@ def createArchive = { TaskContainer tasks, String type, String extension ->
             include 'gradlew.bat'
             include 'LICENSE'
             include 'README.md'
-            // Add any other files or directories you want to include
         }
     }
 }

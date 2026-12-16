@@ -5,14 +5,15 @@ import net.minecraft.client.option.KeyBinding;
 import org.lwjgl.glfw.GLFW;
 
 public class ModKeybindings {
-    public static KeyBinding elytraToggleKeyBinding;
+  public static KeyBinding elytraToggleKeyBinding;
 
-    public static void register() {
-        elytraToggleKeyBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+  public static void register() {
+    elytraToggleKeyBinding =
+        KeyBindingHelper.registerKeyBinding(
+            new KeyBinding(
                 "key.elytraassistant.elytra_toggle",
-                GLFW.GLFW_KEY_GRAVE_ACCENT, 
-                "category.elytraassistant.general"
-        ));
-        ElytraAssistant.LOGGER.info("Elytra toggle key binding registered");
-    }
+                GLFW.GLFW_KEY_GRAVE_ACCENT,
+                "category.elytraassistant.general"));
+    ElytraAssistant.LOGGER.info("Elytra toggle key binding registered");
+  }
 }
