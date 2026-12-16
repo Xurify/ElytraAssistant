@@ -2,6 +2,7 @@ plugins {
     id 'net.fabricmc.fabric-loom' version "${loom_version}"
     id 'maven-publish'
     id 'com.diffplug.spotless' version '8.8.0'
+    id 'me.modmuss50.mod-publish-plugin' version '2.2.1'
 }
 
 spotless {
@@ -45,6 +46,14 @@ dependencies {
     implementation("me.shedaniel.cloth:cloth-config-fabric:${project.cloth_config_version}") {
         exclude(group: "net.fabricmc.fabric-api")
     }
+
+    testImplementation platform("org.junit:junit-bom:5.11.4")
+    testImplementation "org.junit.jupiter:junit-jupiter"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+test {
+    useJUnitPlatform()
 }
 
 processResources {
@@ -69,7 +78,9 @@ tasks.register("verifyModMetadata") {
         def expectedEntries = [
                 "\"minecraft\": \"${project.minecraft_compatibility}\"",
                 "\"cloth-config\": \">=${project.cloth_config_version}\"",
-                "\"modmenu\": \">=${project.modmenu_version}\""
+                "\"modmenu\": \">=${project.modmenu_version}\"",
+                "\"environment\": \"client\"",
+                "\"license\": \"MIT\""
         ]
 
         expectedEntries.each { entry ->
@@ -123,7 +134,6 @@ def createArchive = { TaskContainer tasks, String type, String extension ->
             include 'gradlew.bat'
             include 'LICENSE'
             include 'README.md'
-            // Add any other files or directories you want to include
         }
     }
 }
@@ -136,3 +146,41 @@ task createDistributions {
 }
 
 build.dependsOn createDistributions
+
+publishMods {
+    file = tasks.jar.archiveFile
+    additionalFiles.from(tasks.sourcesJar.archiveFile)
+    changelog = providers.environmentVariable("RELEASE_CHANGELOG")
+            .orElse(file("CHANGELOG.md").exists() ? file("CHANGELOG.md").text : "Release ${project.mod_version} for Minecraft ${project.minecraft_version}")
+    type = STABLE
+    displayName = "Elytra Assistant ${project.mod_version} for ${project.minecraft_version}"
+    version = "mc${project.minecraft_version}-v${project.mod_version}"
+    modLoaders.addAll("fabric", "quilt")
+
+    modrinth {
+        accessToken = providers.environmentVariable("MODRINTH_TOKEN")
+        projectId = "elytra-assistant"
+        minecraftVersions.addAll(project.release_game_versions.split(",").collect { it.trim() })
+        requires("fabric-api")
+        optional("modmenu")
+        optional("cloth-config")
+    }
+
+    if (project.hasProperty("curseforge_project_id") && project.curseforge_project_id) {
+        curseforge {
+            accessToken = providers.environmentVariable("CURSEFORGE_TOKEN")
+            projectId = project.curseforge_project_id
+            minecraftVersions.addAll(project.release_game_versions.split(",").collect { it.trim() })
+            requires("fabric-api")
+            optional("modmenu")
+            optional("cloth-config")
+        }
+    }
+
+    github {
+        accessToken = providers.environmentVariable("GITHUB_TOKEN")
+        repository = "Xurify/ElytraAssistant"
+        commitish = project.minecraft_version
+        tagName = "mc${project.minecraft_version}-v${project.mod_version}"
+    }
+}

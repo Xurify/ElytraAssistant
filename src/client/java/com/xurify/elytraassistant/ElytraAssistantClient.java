@@ -10,5 +10,6 @@ public class ElytraAssistantClient implements ClientModInitializer {
     DisableFireworkRocket.init();
     ElytraSwap.init();
     ElytraInfoTooltip.init();
+    ElytraFlightHud.init();
   }
 }
