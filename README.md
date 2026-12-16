@@ -77,6 +77,13 @@ Supported languages: English (`en_us`), Chinese Simplified (`zh_cn`), Spanish (`
 - **Formatting:** Uses [Spotless](https://github.com/diffplug/spotless) (`./gradlew spotlessApply`).
 - **Automated publishing:** Configure `MODRINTH_TOKEN`, `CURSEFORGE_TOKEN`, and/or `GITHUB_TOKEN` and run `./gradlew publishMods`.
 
+## Community & Links
+
+- [Questions & Ideas (GitHub Discussions)](https://github.com/Xurify/ElytraAssistant/discussions)
+- [Report a Bug (GitHub Issues)](https://github.com/Xurify/ElytraAssistant/issues)
+- [Modrinth](https://modrinth.com/mod/elytra-assistant)
+- [CurseForge](https://www.curseforge.com/minecraft/mc-mods/elytra-assistant)
+
 ## License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
