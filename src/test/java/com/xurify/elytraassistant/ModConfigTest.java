@@ -27,7 +27,8 @@ class ModConfigTest {
     assertTrue(loaded.durabilitySettings.lowDurabilityWarningEnabled);
     assertTrue(loaded.durabilitySettings.autoSwapSpareElytraEnabled);
     assertFalse(loaded.displaySettings.showFlightHud);
-    assertEquals(ModConfig.HudPosition.ABOVE_HOTBAR, loaded.displaySettings.flightHudPosition);
+    assertEquals(ModConfig.HudPosition.TOP_LEFT, loaded.displaySettings.flightHudPosition);
+    assertEquals(75, loaded.displaySettings.flightHudScale);
 
     loaded.durabilitySettings.lowDurabilityWarningPercent = 20;
     loaded.fireworkRockets.restriction = ModConfig.RocketRestriction.FLIGHT_ONLY;
@@ -62,7 +63,8 @@ class ModConfigTest {
     assertTrue(migrated.fireworkRockets.rocketRestrictionMigrated);
     assertNotNull(migrated.durabilitySettings);
     assertNotNull(migrated.displaySettings);
-    assertEquals(ModConfig.HudPosition.ABOVE_HOTBAR, migrated.displaySettings.flightHudPosition);
+    assertEquals(ModConfig.HudPosition.TOP_LEFT, migrated.displaySettings.flightHudPosition);
+    assertEquals(75, migrated.displaySettings.flightHudScale);
   }
 
   @Test
@@ -71,10 +73,12 @@ class ModConfigTest {
     config.elytraActivationSettings.safeLandingDistance = 999.0;
     config.durabilitySettings.lowDurabilityWarningPercent = -5;
     config.durabilitySettings.spareElytraSwapThreshold = 1;
+    config.displaySettings.flightHudScale = 300;
 
     assertTrue(config.normalize());
     assertEquals(8.0, config.elytraActivationSettings.safeLandingDistance);
     assertEquals(1, config.durabilitySettings.lowDurabilityWarningPercent);
     assertEquals(2, config.durabilitySettings.spareElytraSwapThreshold);
+    assertEquals(150, config.displaySettings.flightHudScale);
   }
 }

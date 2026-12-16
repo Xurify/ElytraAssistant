@@ -220,6 +220,20 @@ public final class ClothConfigScreenFactory {
             .build());
     displayCategory.addEntry(
         entryBuilder
+            .startIntSlider(
+                Component.translatable(
+                    "text.autoconfig.elytraassistant.option.displaySettings.flightHudScale"),
+                config.displaySettings.flightHudScale,
+                50,
+                150)
+            .setDefaultValue(defaults.displaySettings.flightHudScale)
+            .setTooltip(
+                Component.translatable(
+                    "text.autoconfig.elytraassistant.option.displaySettings.flightHudScale.@Tooltip"))
+            .setSaveConsumer(newValue -> config.displaySettings.flightHudScale = newValue)
+            .build());
+    displayCategory.addEntry(
+        entryBuilder
             .startBooleanToggle(
                 Component.translatable(
                     "text.autoconfig.elytraassistant.option.displaySettings.hudShowSpeed"),

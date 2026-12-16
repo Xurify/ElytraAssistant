@@ -52,7 +52,8 @@ Open **Mods -> Elytra Assistant -> Configure** via Mod Menu (with Cloth Config i
 | **Rocket Restriction** | `Off` | Controls when fireworks are blocked (`Off`, `Elytra equipped`, `Flight only`). |
 | **Show Estimated Flight Time** | `true` | Displays remaining flight time on Elytra tooltips. |
 | **Show Flight HUD** | `false` | Optional compact flight bar shown while gliding (off by default). |
-| **Flight HUD Position** | `Above Hotbar` | Placement for the flight HUD (`Above Hotbar`, `Top Left`, `Top Right`, `Bottom Left`, `Bottom Right`). |
+| **Flight HUD Position** | `Top Left` | Placement for the flight HUD (`Top Left`, `Top Right`, `Bottom Left`, `Bottom Right`, `Above Hotbar`). |
+| **Flight HUD Scale (%)** | `75` | Size of the compact flight HUD (`50` to `150`). |
 | **Vertical Velocity Threshold** | `100` | Vertical velocity sensitivity for mid-air activation (`0` to `1000`, divided by `1000`). |
 | **Air Ticks Threshold** | `5` | Minimum ticks in air before landing restore and fall checks apply. |
 | **Minimum Fall Distance** | `3000` | Fall distance before pressing Jump activates Elytra (`0` to `10000`, divided by `1000` blocks). |

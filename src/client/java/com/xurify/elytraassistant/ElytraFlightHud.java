@@ -16,15 +16,15 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 
 public final class ElytraFlightHud {
-  private static final int MARGIN = 10;
-  private static final int PADDING_X = 7;
-  private static final int BAR_HEIGHT = 24;
+  private static final int MARGIN = 6;
+  private static final int PADDING_X = 5;
+  private static final int BAR_HEIGHT = 20;
   private static final int ICON_SIZE = 16;
-  private static final int ICON_GAP = 6;
-  private static final int SEGMENT_GAP = 10;
-  private static final int BACKGROUND_COLOR = 0xB0101318;
-  private static final int BORDER_COLOR = 0x55FFFFFF;
-  private static final int DIVIDER_COLOR = 0x44FFFFFF;
+  private static final int ICON_GAP = 5;
+  private static final int SEGMENT_GAP = 8;
+  private static final int BACKGROUND_COLOR = 0xAA101318;
+  private static final int BORDER_COLOR = 0x44FFFFFF;
+  private static final int DIVIDER_COLOR = 0x38FFFFFF;
   private static final int DEFAULT_TEXT_COLOR = 0xFFFFFFFF;
   private static final int OPTIMAL_PITCH_COLOR = 0xFF55FF55;
 
@@ -70,54 +70,64 @@ public final class ElytraFlightHud {
 
     int boxWidth = contentWidth + PADDING_X * 2;
     int boxHeight = BAR_HEIGHT;
+    float scale = displaySettings.flightHudScale / 100.0f;
+    int scaledWidth = Math.round(boxWidth * scale);
+    int scaledHeight = Math.round(boxHeight * scale);
+
     int screenWidth = graphics.guiWidth();
     int screenHeight = graphics.guiHeight();
-    int boxX = MARGIN;
-    int boxY = MARGIN;
+    int anchorX = MARGIN;
+    int anchorY = MARGIN;
 
     switch (displaySettings.flightHudPosition) {
       case TOP_RIGHT -> {
-        boxX = screenWidth - boxWidth - MARGIN;
-        boxY = MARGIN;
+        anchorX = screenWidth - scaledWidth - MARGIN;
+        anchorY = MARGIN;
       }
       case BOTTOM_LEFT -> {
-        boxX = MARGIN;
-        boxY = screenHeight - boxHeight - MARGIN;
+        anchorX = MARGIN;
+        anchorY = screenHeight - scaledHeight - MARGIN;
       }
       case BOTTOM_RIGHT -> {
-        boxX = screenWidth - boxWidth - MARGIN;
-        boxY = screenHeight - boxHeight - MARGIN;
+        anchorX = screenWidth - scaledWidth - MARGIN;
+        anchorY = screenHeight - scaledHeight - MARGIN;
       }
       case ABOVE_HOTBAR -> {
-        boxX = (screenWidth - boxWidth) / 2;
-        boxY = screenHeight - boxHeight - 80;
+        anchorX = (screenWidth - scaledWidth) / 2;
+        anchorY = screenHeight - scaledHeight - 80;
       }
       case TOP_LEFT -> {
-        boxX = MARGIN;
-        boxY = MARGIN;
+        anchorX = MARGIN;
+        anchorY = MARGIN;
       }
     }
 
-    graphics.fill(boxX, boxY, boxX + boxWidth, boxY + boxHeight, BACKGROUND_COLOR);
-    graphics.outline(boxX, boxY, boxWidth, boxHeight, BORDER_COLOR);
+    graphics.pose().pushMatrix();
+    graphics.pose().translate(anchorX, anchorY);
+    graphics.pose().scale(scale, scale);
 
-    int iconX = boxX + PADDING_X;
-    int iconY = boxY + (boxHeight - ICON_SIZE) / 2;
+    graphics.fill(0, 0, boxWidth, boxHeight, BACKGROUND_COLOR);
+    graphics.outline(0, 0, boxWidth, boxHeight, BORDER_COLOR);
+
+    int iconX = PADDING_X;
+    int iconY = (boxHeight - ICON_SIZE) / 2;
     graphics.item(chestStack, iconX, iconY);
     graphics.itemDecorations(font, chestStack, iconX, iconY);
 
     int cursorX = iconX + ICON_SIZE + ICON_GAP;
-    int textY = boxY + (boxHeight - font.lineHeight) / 2 + 1;
+    int textY = (boxHeight - font.lineHeight) / 2 + 1;
 
     for (int index = 0; index < segments.size(); index++) {
       HudSegment segment = segments.get(index);
       if (index > 0) {
         int dividerX = cursorX - (SEGMENT_GAP / 2);
-        graphics.fill(dividerX, boxY + 5, dividerX + 1, boxY + boxHeight - 5, DIVIDER_COLOR);
+        graphics.fill(dividerX, 4, dividerX + 1, boxHeight - 4, DIVIDER_COLOR);
       }
       graphics.text(font, segment.text(), cursorX, textY, segment.color(), true);
       cursorX += font.width(segment.text()) + SEGMENT_GAP;
     }
+
+    graphics.pose().popMatrix();
   }
 
   private static List<HudSegment> buildHudSegments(

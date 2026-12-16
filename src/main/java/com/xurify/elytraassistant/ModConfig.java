@@ -42,7 +42,13 @@ public class ModConfig {
       modified = true;
     }
     if (displaySettings.flightHudPosition == null) {
-      displaySettings.flightHudPosition = HudPosition.ABOVE_HOTBAR;
+      displaySettings.flightHudPosition = HudPosition.TOP_LEFT;
+      modified = true;
+    }
+
+    int clampedHudScale = clamp(displaySettings.flightHudScale, 50, 150);
+    if (clampedHudScale != displaySettings.flightHudScale) {
+      displaySettings.flightHudScale = clampedHudScale;
       modified = true;
     }
 
@@ -195,7 +201,8 @@ public class ModConfig {
   public static class DisplaySettings {
     public boolean showFlightTime = true;
     public boolean showFlightHud = false;
-    public HudPosition flightHudPosition = HudPosition.ABOVE_HOTBAR;
+    public HudPosition flightHudPosition = HudPosition.TOP_LEFT;
+    public int flightHudScale = 75;
     public boolean hudShowSpeed = true;
     public boolean hudShowAltitude = true;
     public boolean hudShowPitch = true;
