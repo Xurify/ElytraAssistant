@@ -1,25 +1,36 @@
 package com.xurify.elytraassistant;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
-import java.util.Set;
-import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.network.ClientPlayerInteractionManager;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.EquippableComponent;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.ClientCommandC2SPacket;
 import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.RaycastContext;
 
 public class ElytraSwap {
   private static final int RECENTLY_AIRBORNE_THRESHOLD = 10;
   private static final double RUNNING_VELOCITY_THRESHOLD = 0.1;
   private static final long DOUBLE_JUMP_WINDOW = 20L;
+  private static final long LOW_DURABILITY_WARNING_COOLDOWN_TICKS = 200L;
   private static final int CHESTPLATE_ARMOR_SLOT = 6;
   private static final int HOTBAR_SIZE = 9;
+  private static final int MAIN_INVENTORY_LIMIT = 36;
   private static final int HOTBAR_CONTAINER_OFFSET = 36;
 
   private static ItemStack originalChestItem = ItemStack.EMPTY;
@@ -30,9 +41,11 @@ public class ElytraSwap {
   private static boolean hadArmorBeforeFlight = false;
   private static boolean prevTickOnGround = true;
   private static boolean prevTickJumpKeyPressed = false;
-  private static boolean cachedHasElytra = false;
-  private static int lastInventoryHash = 0;
-  private static long lastJumpTick = 0;
+  private static boolean prevTickInFluid = false;
+  private static boolean safeLandingTriggeredThisFlight = false;
+  private static long lastJumpTick = 0L;
+  private static long lastLowDurabilityWarningTick = -LOW_DURABILITY_WARNING_COOLDOWN_TICKS;
+  private static int pendingSpareGlideReengageTicks = 0;
 
   private static final AirState airState = new AirState();
   private static final CachedPlayerState cachedPlayerState = new CachedPlayerState();
@@ -44,36 +57,42 @@ public class ElytraSwap {
   private static void onClientTick(MinecraftClient client) {
     handleElytraToggleKeyPress(client);
 
-    if (!isValidTickState(client)) {
+    if (client.player == null || client.world == null) {
       return;
     }
 
     PlayerState playerState = cachedPlayerState.get(client);
-
     if (playerState == null) {
       return;
     }
 
-    boolean hasElytraInInventory = hasElytraInInventory(client);
+    handlePendingSpareReengage(playerState, client);
+    handleDurabilityMonitoring(playerState, client);
 
-    airState.update(playerState, hasElytraInInventory);
+    if (!ElytraAssistant.CONFIG.elytraActivationSettings.autoElytraEnabled) {
+      updatePreviousTickState(playerState);
+      return;
+    }
 
-    handleJumpKeyPress(playerState, client, hasElytraInInventory);
+    boolean hasUsableElytraInInventory = hasUsableElytraInInventory(client);
+    boolean wearingElytra = isElytraEquipped(client);
 
-    if (hasElytraInInventory) {
+    airState.update(playerState, hasUsableElytraInInventory || wearingElytra);
+
+    handleJumpKeyPress(playerState, client, hasUsableElytraInInventory);
+
+    if (hasUsableElytraInInventory) {
       handleMidAirActivation(playerState, client);
       handleFallingDetection(playerState, client);
+    }
+
+    if (wearingElytra || hadArmorBeforeFlight) {
+      handleSafeLandingDetection(playerState, client);
+      handleWaterLandingDetection(playerState, client);
       handleLandingDetection(playerState, client);
     }
 
     updatePreviousTickState(playerState);
-  }
-
-  private static boolean isValidTickState(MinecraftClient client) {
-    return Optional.ofNullable(client.player)
-        .flatMap(player -> Optional.ofNullable(client.world))
-        .map(world -> ElytraAssistant.CONFIG.elytraActivationSettings.autoElytraEnabled)
-        .orElse(false);
   }
 
   private static void handleElytraToggleKeyPress(MinecraftClient client) {
@@ -87,6 +106,83 @@ public class ElytraSwap {
   private static void updatePreviousTickState(PlayerState state) {
     prevTickOnGround = state.isOnGround;
     prevTickJumpKeyPressed = state.wasJumpKeyPressed;
+    prevTickInFluid = state.isInFluid;
+  }
+
+  private static void handlePendingSpareReengage(PlayerState state, MinecraftClient client) {
+    if (pendingSpareGlideReengageTicks <= 0) {
+      return;
+    }
+
+    if (state.isOnGround || state.isInFluid || !isElytraEquipped(client)) {
+      pendingSpareGlideReengageTicks = 0;
+      return;
+    }
+
+    pendingSpareGlideReengageTicks--;
+    if (!state.isGliding) {
+      activateElytra(client);
+    }
+  }
+
+  private static void handleDurabilityMonitoring(PlayerState state, MinecraftClient client) {
+    if (!state.isGliding) {
+      return;
+    }
+
+    ClientPlayerEntity player = state.player;
+    ItemStack chestStack = player.getEquippedStack(EquipmentSlot.CHEST);
+    if (!isElytra(chestStack)) {
+      return;
+    }
+
+    int maxDamage = chestStack.getMaxDamage();
+    int currentDamage = chestStack.getDamage();
+    ModConfig.DurabilitySettings durabilitySettings = ElytraAssistant.CONFIG.durabilitySettings;
+
+    if (durabilitySettings.autoSwapSpareElytraEnabled
+        && ElytraFlightMath.shouldAutoSwapToSpare(
+            maxDamage, currentDamage, durabilitySettings.spareElytraSwapThreshold)) {
+      int spareSlot = findBestElytraSlot(client, durabilitySettings.spareElytraSwapThreshold);
+      if (spareSlot != -1) {
+        logInfo("Auto-swapping to spare Elytra from slot " + spareSlot);
+        swapItems(client, spareSlot);
+        activateElytra(client);
+        pendingSpareGlideReengageTicks = 5;
+        lastLowDurabilityWarningTick = -LOW_DURABILITY_WARNING_COOLDOWN_TICKS;
+        player.sendMessage(
+            Text.translatable("elytraassistant.message.swappedSpareElytra")
+                .formatted(Formatting.GREEN),
+            true);
+        return;
+      }
+    }
+
+    if (durabilitySettings.lowDurabilityWarningEnabled
+        && ElytraFlightMath.isLowDurability(
+            maxDamage, currentDamage, durabilitySettings.lowDurabilityWarningPercent)
+        && state.currentTick - lastLowDurabilityWarningTick
+            >= LOW_DURABILITY_WARNING_COOLDOWN_TICKS) {
+      lastLowDurabilityWarningTick = state.currentTick;
+      int percentLeft =
+          Math.max(
+              0,
+              Math.round(ElytraFlightMath.durabilityPercentage(maxDamage, currentDamage) * 100.0f));
+      int unbreakingLevel =
+          ElytraInfoTooltip.getUnbreakingLevel(chestStack, player.getRegistryManager());
+      int secondsLeft =
+          ElytraFlightMath.estimateRemainingFlightSeconds(
+              maxDamage, currentDamage, unbreakingLevel);
+      String formattedTime = ElytraFlightMath.formatTime(secondsLeft);
+
+      player.sendMessage(
+          Text.translatable("elytraassistant.message.lowDurability", percentLeft, formattedTime)
+              .formatted(Formatting.RED),
+          true);
+      if (durabilitySettings.lowDurabilityWarningSound) {
+        player.playSound(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(), 0.7f, 0.8f);
+      }
+    }
   }
 
   private static void handleJumpKeyPress(
@@ -148,59 +244,95 @@ public class ElytraSwap {
     }
   }
 
+  private static void handleSafeLandingDetection(PlayerState state, MinecraftClient client) {
+    ModConfig.ElytraActivationSettings activationSettings =
+        ElytraAssistant.CONFIG.elytraActivationSettings;
+    if (!activationSettings.safeLandingSwapEnabled
+        || !hadArmorBeforeFlight
+        || safeLandingTriggeredThisFlight
+        || state.isOnGround
+        || state.isInFluid
+        || !isElytraEquipped(client)) {
+      return;
+    }
+
+    double lookahead = activationSettings.safeLandingDistance;
+    double distanceToGround = measureDistanceToGround(state.player, lookahead + 0.5);
+    if (ElytraFlightMath.shouldTriggerSafeLandingSwap(
+        state.isGliding,
+        state.verticalVelocity,
+        state.player.fallDistance,
+        distanceToGround,
+        lookahead)) {
+      logInfo("Pre-impact safe landing triggered at ground distance " + distanceToGround);
+      tryRestoreOriginalChestplate(client);
+      safeLandingTriggeredThisFlight = true;
+    }
+  }
+
+  private static double measureDistanceToGround(
+      ClientPlayerEntity player, double maxCheckDistance) {
+    if (player.getEntityWorld() == null) {
+      return -1.0;
+    }
+    Vec3d startPosition = player.getEntityPos();
+    Vec3d endPosition = startPosition.subtract(0.0, maxCheckDistance, 0.0);
+    BlockHitResult hitResult =
+        player
+            .getEntityWorld()
+            .raycast(
+                new RaycastContext(
+                    startPosition,
+                    endPosition,
+                    RaycastContext.ShapeType.COLLIDER,
+                    RaycastContext.FluidHandling.NONE,
+                    player));
+    if (hitResult.getType() != HitResult.Type.BLOCK) {
+      return -1.0;
+    }
+    return startPosition.y - hitResult.getPos().y;
+  }
+
+  private static void handleWaterLandingDetection(PlayerState state, MinecraftClient client) {
+    if (!ElytraAssistant.CONFIG.elytraActivationSettings.restoreChestplateInWater) {
+      return;
+    }
+
+    if (!prevTickInFluid && state.isInFluid && hadArmorBeforeFlight && isElytraEquipped(client)) {
+      logInfo("Water landing detected. Restoring original chestplate");
+      tryRestoreOriginalChestplate(client);
+      resetFlightArmorState();
+    }
+  }
+
   private static void handleLandingDetection(PlayerState state, MinecraftClient client) {
     if (!prevTickOnGround && state.isOnGround && state.hasBeenInAir) {
       if (hadArmorBeforeFlight) {
         logInfo("Attempting to restore original armor - Land");
         tryRestoreOriginalChestplate(client);
       }
+      resetFlightArmorState();
     }
 
     if (state.isOnGround && !prevTickOnGround) {
       lastJumpTick = 0L;
+      safeLandingTriggeredThisFlight = false;
     }
   }
 
-  private static boolean hasElytraInInventory(MinecraftClient client) {
-    if (client.player == null) return false;
-
-    int currentHash = calculateInventoryHash(client.player);
-
-    if (currentHash != lastInventoryHash) {
-      cachedHasElytra = checkForElytraInInventory(client);
-      lastInventoryHash = currentHash;
-    }
-    return cachedHasElytra;
+  private static void resetFlightArmorState() {
+    originalChestItem = ItemStack.EMPTY;
+    hadArmorBeforeFlight = false;
+    safeLandingTriggeredThisFlight = false;
   }
 
-  private static int calculateInventoryHash(ClientPlayerEntity player) {
-    int hash = 7;
-    for (int i = 0; i < player.getInventory().size(); i++) {
-      ItemStack stack = player.getInventory().getStack(i);
-      if (!stack.isEmpty()) {
-        hash = 31 * hash + stack.getItem().hashCode();
-      }
-    }
-    return hash;
-  }
-
-  private static boolean checkForElytraInInventory(MinecraftClient client) {
-    return Optional.ofNullable(client.player)
-        .map(
-            player -> {
-              for (int i = 0; i < player.getInventory().size(); i++) {
-                if (player.getInventory().getStack(i).getItem() == Items.ELYTRA) {
-                  return true;
-                }
-              }
-              return false;
-            })
-        .orElse(false);
+  private static boolean hasUsableElytraInInventory(MinecraftClient client) {
+    return findBestElytraSlot(client, ElytraFlightMath.BROKEN_ELYTRA_DURABILITY) != -1;
   }
 
   private static boolean isElytraEquipped(MinecraftClient client) {
     return Optional.ofNullable(client.player)
-        .map(player -> player.getEquippedStack(EquipmentSlot.CHEST).getItem() == Items.ELYTRA)
+        .map(player -> isElytra(player.getEquippedStack(EquipmentSlot.CHEST)))
         .orElse(false);
   }
 
@@ -210,7 +342,7 @@ public class ElytraSwap {
         .ifPresent(
             player -> {
               ItemStack chestItem = player.getEquippedStack(EquipmentSlot.CHEST);
-              if (isChestplate(chestItem)) {
+              if (isChestplate(chestItem) || chestItem.isEmpty()) {
                 tryEquipElytra(client, shouldAutoActivateElytra);
               } else if (isElytra(chestItem)) {
                 tryEquipChestplate(client);
@@ -237,9 +369,7 @@ public class ElytraSwap {
                 }
               }
 
-              int chestplateSlot =
-                  findItemSlot(
-                      client, item -> isChestplate(item.getDefaultStack()), lastWornChestplate);
+              int chestplateSlot = findBestChestplateSlot(client, lastWornChestplate);
               if (chestplateSlot != -1) {
                 swapItems(client, chestplateSlot);
                 logInfo("Chestplate equipped (fallback)");
@@ -247,18 +377,19 @@ public class ElytraSwap {
             });
   }
 
-  private static boolean isElytra(ItemStack stack) {
-    return stack.getItem() == Items.ELYTRA;
+  public static boolean isElytra(ItemStack stack) {
+    if (stack == null || stack.isEmpty()) {
+      return false;
+    }
+    return stack.getItem() == Items.ELYTRA || stack.contains(DataComponentTypes.GLIDER);
   }
 
-  private static final Set<Item> CHESTPLATE_ITEMS =
-      Set.of(
-          Items.NETHERITE_CHESTPLATE, Items.DIAMOND_CHESTPLATE,
-          Items.GOLDEN_CHESTPLATE, Items.IRON_CHESTPLATE,
-          Items.CHAINMAIL_CHESTPLATE, Items.LEATHER_CHESTPLATE);
-
-  private static boolean isChestplate(ItemStack stack) {
-    return CHESTPLATE_ITEMS.contains(stack.getItem());
+  public static boolean isChestplate(ItemStack stack) {
+    if (stack == null || stack.isEmpty() || isElytra(stack)) {
+      return false;
+    }
+    EquippableComponent equippable = stack.get(DataComponentTypes.EQUIPPABLE);
+    return equippable != null && equippable.slot() == EquipmentSlot.CHEST;
   }
 
   public static void tryEquipElytra(MinecraftClient client, boolean shouldActivate) {
@@ -266,7 +397,15 @@ public class ElytraSwap {
         .ifPresent(
             player -> {
               ItemStack currentChest = player.getEquippedStack(EquipmentSlot.CHEST);
-              if (currentChest.getItem() == Items.ELYTRA) return;
+              if (isElytra(currentChest)) {
+                return;
+              }
+
+              int elytraSlot =
+                  findBestElytraSlot(client, ElytraFlightMath.BROKEN_ELYTRA_DURABILITY);
+              if (elytraSlot == -1) {
+                return;
+              }
 
               if (!currentChest.isEmpty()) {
                 originalChestItem = currentChest.copy();
@@ -275,15 +414,13 @@ public class ElytraSwap {
                 originalChestItem = ItemStack.EMPTY;
                 hadArmorBeforeFlight = false;
               }
+              safeLandingTriggeredThisFlight = false;
 
-              int elytraSlot = findItemSlot(client, item -> item == Items.ELYTRA, lastWornElytra);
-              if (elytraSlot != -1) {
-                swapItems(client, elytraSlot);
-                if (shouldActivate) {
-                  activateElytra(client);
-                }
-                logInfo("Elytra equipped and activated");
+              swapItems(client, elytraSlot);
+              if (shouldActivate) {
+                activateElytra(client);
               }
+              logInfo("Elytra equipped and activated");
             });
   }
 
@@ -297,14 +434,7 @@ public class ElytraSwap {
                 return;
               }
 
-              int chestplateSlot =
-                  findItemSlot(
-                      client,
-                      item -> {
-                        logInfo("Looking for chestplate...");
-                        return isChestplate(item.getDefaultStack());
-                      },
-                      lastWornChestplate);
+              int chestplateSlot = findBestChestplateSlot(client, lastWornChestplate);
               if (chestplateSlot != -1) {
                 swapItems(client, chestplateSlot);
                 logInfo("Chestplate equipped");
@@ -312,39 +442,63 @@ public class ElytraSwap {
             });
   }
 
-  private static int findItemSlot(
-      MinecraftClient client, Predicate<Item> itemPredicate, ItemStack preferredItem) {
-    return Optional.ofNullable(client.player)
-        .map(
-            player -> {
-              if (!preferredItem.isEmpty()) {
-                int preferredSlot = findExactItemSlot(client, preferredItem.getItem());
-                if (preferredSlot != -1) return preferredSlot;
-              }
+  private static int findBestElytraSlot(MinecraftClient client, int minimumRemainingDurability) {
+    ClientPlayerEntity player = client.player;
+    if (player == null) {
+      return -1;
+    }
 
-              for (int i = 0; i < player.getInventory().size(); i++) {
-                ItemStack stack = player.getInventory().getStack(i);
-                if (itemPredicate.test(stack.getItem())) {
-                  return i;
-                }
-              }
-              return -1;
-            })
-        .orElse(-1);
+    List<ElytraFlightMath.ElytraCandidate> candidates = new ArrayList<>();
+    for (int slotIndex = 0; slotIndex < MAIN_INVENTORY_LIMIT; slotIndex++) {
+      ItemStack stack = player.getInventory().getStack(slotIndex);
+      if (!isElytra(stack)) {
+        continue;
+      }
+      int remainingDurability =
+          ElytraFlightMath.remainingDurability(stack.getMaxDamage(), stack.getDamage());
+      int unbreakingLevel =
+          ElytraInfoTooltip.getUnbreakingLevel(stack, player.getRegistryManager());
+      candidates.add(
+          new ElytraFlightMath.ElytraCandidate(slotIndex, remainingDurability, unbreakingLevel));
+    }
+
+    return ElytraFlightMath.selectBestElytraSlot(candidates, minimumRemainingDurability);
+  }
+
+  private static int findBestChestplateSlot(MinecraftClient client, ItemStack preferredChestplate) {
+    ClientPlayerEntity player = client.player;
+    if (player == null) {
+      return -1;
+    }
+
+    if (!preferredChestplate.isEmpty()) {
+      int preferredSlot = findExactItemSlot(client, preferredChestplate.getItem());
+      if (preferredSlot != -1) {
+        return preferredSlot;
+      }
+    }
+
+    for (int slotIndex = 0; slotIndex < MAIN_INVENTORY_LIMIT; slotIndex++) {
+      ItemStack stack = player.getInventory().getStack(slotIndex);
+      if (isChestplate(stack)) {
+        return slotIndex;
+      }
+    }
+    return -1;
   }
 
   private static int findExactItemSlot(MinecraftClient client, Item item) {
-    return Optional.ofNullable(client.player)
-        .map(
-            player -> {
-              for (int i = 0; i < player.getInventory().size(); i++) {
-                if (player.getInventory().getStack(i).getItem() == item) {
-                  return i;
-                }
-              }
-              return -1;
-            })
-        .orElse(-1);
+    ClientPlayerEntity player = client.player;
+    if (player == null) {
+      return -1;
+    }
+
+    for (int slotIndex = 0; slotIndex < MAIN_INVENTORY_LIMIT; slotIndex++) {
+      if (player.getInventory().getStack(slotIndex).getItem() == item) {
+        return slotIndex;
+      }
+    }
+    return -1;
   }
 
   private static void swapItems(MinecraftClient client, int inventorySlot) {
@@ -353,33 +507,33 @@ public class ElytraSwap {
       return;
     }
 
-    if (inventorySlot == -1) {
+    if (inventorySlot < 0 || inventorySlot >= MAIN_INVENTORY_LIMIT) {
       return;
     }
 
     ClientPlayerEntity player = client.player;
     ClientPlayerInteractionManager manager = client.interactionManager;
 
-    ItemStack currentChestSlot = player.getInventory().getStack(inventorySlot);
+    ItemStack slotStack = player.getInventory().getStack(inventorySlot);
 
-    logInfoFormat(
-        "Current swap slot: %d Item: %s", inventorySlot, currentChestSlot.getName().getString());
+    logInfoFormat("Current swap slot: %d Item: %s", inventorySlot, slotStack.getName().getString());
 
-    if (currentChestSlot.getItem() == Items.ELYTRA) {
-      lastWornElytra = currentChestSlot.copy();
-    } else if (isChestplate(currentChestSlot)) {
-      lastWornChestplate = currentChestSlot.copy();
+    if (isElytra(slotStack)) {
+      lastWornElytra = slotStack.copy();
+    } else if (isChestplate(slotStack)) {
+      lastWornChestplate = slotStack.copy();
     }
 
     try {
       int containerSlot = inventoryToContainerSlot(inventorySlot);
+      int syncId = player.playerScreenHandler.syncId;
 
       logInfoFormat(
           "Converting inventory slot %d to container slot %d", inventorySlot, containerSlot);
 
-      manager.clickSlot(0, containerSlot, 0, SlotActionType.PICKUP, player);
-      manager.clickSlot(0, CHESTPLATE_ARMOR_SLOT, 0, SlotActionType.PICKUP, player);
-      manager.clickSlot(0, containerSlot, 0, SlotActionType.PICKUP, player);
+      manager.clickSlot(syncId, containerSlot, 0, SlotActionType.PICKUP, player);
+      manager.clickSlot(syncId, CHESTPLATE_ARMOR_SLOT, 0, SlotActionType.PICKUP, player);
+      manager.clickSlot(syncId, containerSlot, 0, SlotActionType.PICKUP, player);
 
       logInfo("Swapped items in inventory");
     } catch (NullPointerException exception) {
@@ -388,13 +542,8 @@ public class ElytraSwap {
   }
 
   private static int inventoryToContainerSlot(int inventorySlot) {
-    // Hotbar is 0-8 in inventory but 36-44 in container
-    if (inventorySlot >= 0 && inventorySlot < ElytraSwap.HOTBAR_SIZE) {
-      return inventorySlot + ElytraSwap.HOTBAR_CONTAINER_OFFSET;
-    }
-    // Main inventory is 9-35 in both
-    else if (inventorySlot >= ElytraSwap.HOTBAR_SIZE && inventorySlot <= 35) {
-      return inventorySlot;
+    if (inventorySlot >= 0 && inventorySlot < HOTBAR_SIZE) {
+      return inventorySlot + HOTBAR_CONTAINER_OFFSET;
     }
     return inventorySlot;
   }
@@ -429,9 +578,9 @@ public class ElytraSwap {
     }
   }
 
-  private static void logError(String message, Exception e) {
+  private static void logError(String message, Exception exception) {
     if (ElytraAssistant.CONFIG.debugSettings.enableLogs) {
-      ElytraAssistant.LOGGER.error(message, e);
+      ElytraAssistant.LOGGER.error(message, exception);
     }
   }
 
@@ -443,7 +592,7 @@ public class ElytraSwap {
     logInfo("Air ticks: " + airState.getAirTicks());
     logInfo("Last jump tick: " + lastJumpTick);
     logInfo("Current tick: " + state.currentTick);
-    logInfo("Vertical velocity: " + state.player.getVelocity().y);
+    logInfo("Vertical velocity: " + state.verticalVelocity);
     logInfo("Fall distance: " + state.player.fallDistance);
     logInfo("Has been in air: " + state.hasBeenInAir);
     logInfo("Is moving down: " + state.isMovingDown);
@@ -451,14 +600,9 @@ public class ElytraSwap {
     logInfo("Has fallen enough: " + state.hasFallenEnough);
     logInfo("Is climbing: " + state.isClimbing);
     logInfo("Is in fluid: " + state.isInFluid);
-    logInfo("Was recently in airborne: " + state.wasRecentlyAirborne);
-    logInfo("Is submerged in water: " + state.isSubmergedInWater);
-    logInfo("Is swimming: " + state.isSwimming);
-    logInfo("Is fall flying: " + state.player.getAbilities().flying);
-    logInfo("isRunning: " + state.isRunning);
-    logInfo("prevTickJumpKeyPressed: " + prevTickJumpKeyPressed);
-    logInfo("ticksSinceGrounded: " + airState.getTicksSinceGrounded());
-    logInfo("player.getVelocity().y: " + state.player.getVelocity().y);
+    logInfo("Was recently airborne: " + state.wasRecentlyAirborne);
+    logInfo("Is gliding: " + state.isGliding);
+    logInfo("Is running: " + state.isRunning);
     logInfo(
         "Current chest item: "
             + state.player.getEquippedStack(EquipmentSlot.CHEST).getItem().toString());
@@ -478,12 +622,11 @@ public class ElytraSwap {
     final ClientPlayerEntity player;
     final MinecraftClient client;
     final long currentTick;
+    final double verticalVelocity;
     final boolean wasJumpKeyPressed;
     final boolean wasRecentlyAirborne;
     final boolean isOnGround;
     final boolean isInFluid;
-    final boolean isSubmergedInWater;
-    final boolean isSwimming;
     final boolean isClimbing;
     final boolean isRunning;
     final boolean isGliding;
@@ -511,18 +654,17 @@ public class ElytraSwap {
       final double minFallDistance =
           ElytraAssistant.CONFIG.sensitivityTweaks.minFallDistance / 1000.0;
 
-      final net.minecraft.util.math.Vec3d velocity = player.getVelocity();
+      final Vec3d velocity = player.getVelocity();
       final double verticalVel = velocity.y;
       final double horizontalLength = velocity.horizontalLength();
 
       this.currentTick = client.world.getTime();
+      this.verticalVelocity = verticalVel;
       this.wasJumpKeyPressed = client.options.jumpKey.isPressed();
       this.wasRecentlyAirborne = airState.wasRecentlyAirborne();
       this.isOnGround = player.isOnGround();
       this.isInFluid =
           player.isInFluid() || player.isTouchingWater() || player.isSubmergedInWater();
-      this.isSubmergedInWater = player.isSubmergedInWater();
-      this.isSwimming = player.isSwimming();
       this.isClimbing = player.isClimbing();
       this.isRunning = player.isSprinting() && horizontalLength > RUNNING_VELOCITY_THRESHOLD;
       this.hasBeenInAir = airState.hasBeenInAir();
@@ -536,34 +678,27 @@ public class ElytraSwap {
   }
 
   private static class AirState {
-    private int ticksSinceGrounded = 0;
     private int airTicks = 0;
     private int airTime = 0;
     private boolean wasInAir = false;
 
-    public void update(PlayerState state, boolean hasElytraInInventory) {
+    public void update(PlayerState state, boolean hasElytraAvailable) {
       if (!state.isOnGround) {
         airTicks++;
         airTime++;
-        ticksSinceGrounded++;
         wasInAir = true;
       } else {
         airTicks = 0;
-        ticksSinceGrounded = 0;
-        if (hasElytraInInventory
-            && !isElytraEquipped(state.client)
+        if (hasElytraAvailable
             && wasInAir
             && airTime > ElytraAssistant.CONFIG.sensitivityTweaks.airTicksThreshold) {
-          if (hadArmorBeforeFlight) {
+          if (hadArmorBeforeFlight && isElytraEquipped(state.client)) {
             logInfo("Landing detected. Attempting to equip Chestplate");
             tryRestoreOriginalChestplate(state.client);
-          } else {
-            logInfo("Landing detected. Player had no armor before flight.");
           }
           wasInAir = false;
           airTime = 0;
-          originalChestItem = ItemStack.EMPTY;
-          hadArmorBeforeFlight = false;
+          resetFlightArmorState();
         }
       }
 
@@ -583,14 +718,10 @@ public class ElytraSwap {
     public boolean wasRecentlyAirborne() {
       return airTicks < RECENTLY_AIRBORNE_THRESHOLD;
     }
-
-    public int getTicksSinceGrounded() {
-      return ticksSinceGrounded;
-    }
   }
 
   private static class CachedPlayerState {
-    private long lastUpdateTick = -1;
+    private long lastUpdateTick = -1L;
     private PlayerState cachedState;
 
     public PlayerState get(MinecraftClient client) {
@@ -603,7 +734,7 @@ public class ElytraSwap {
         try {
           cachedState = new PlayerState(client);
           lastUpdateTick = currentTick;
-        } catch (IllegalStateException e) {
+        } catch (IllegalStateException exception) {
           return null;
         }
       }

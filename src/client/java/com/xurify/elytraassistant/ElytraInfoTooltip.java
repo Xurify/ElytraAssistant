@@ -4,11 +4,10 @@ import java.util.List;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.enchantment.Enchantments;
-// import net.minecraft.item.ElytraItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import net.minecraft.registry.RegistryKeys;
+import net.minecraft.registry.RegistryWrapper;
 import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
@@ -17,10 +16,9 @@ public class ElytraInfoTooltip {
 
   public static void init() {
     ItemTooltipCallback.EVENT.register(
-        (stack, context, lines, list) -> {
-          if (stack.getItem() == Items.ELYTRA
-              && ElytraAssistant.CONFIG.displaySettings.showFlightTime) {
-            addElytraTooltip(stack, list, context);
+        (stack, context, tooltipType, tooltipLines) -> {
+          if (ElytraSwap.isElytra(stack) && ElytraAssistant.CONFIG.displaySettings.showFlightTime) {
+            addElytraTooltip(stack, tooltipLines, context);
           }
         });
   }
@@ -28,19 +26,15 @@ public class ElytraInfoTooltip {
   private static void addElytraTooltip(
       ItemStack itemStack, List<Text> tooltipList, Item.TooltipContext context) {
     int maxDurability = itemStack.getMaxDamage();
-    int currentDurability = maxDurability - itemStack.getDamage();
-    float durabilityPercentage = (float) currentDurability / maxDurability;
+    int currentDamage = itemStack.getDamage();
+    float durabilityPercentage =
+        ElytraFlightMath.durabilityPercentage(maxDurability, currentDamage);
+    int unbreakingLevel = getUnbreakingLevel(itemStack, context.getRegistryLookup());
 
-    var unbreakingEnchantment =
-        context
-            .getRegistryLookup()
-            .getOrThrow(RegistryKeys.ENCHANTMENT)
-            .getOrThrow(Enchantments.UNBREAKING);
-    int unbreakingLevel = EnchantmentHelper.getLevel(unbreakingEnchantment, itemStack);
-
-    float durabilityMultiplier = calculateUnbreakingMultiplier(unbreakingLevel);
-    int estimatedSeconds = Math.round(currentDurability * durabilityMultiplier);
-    String timeString = formatTime(estimatedSeconds);
+    int estimatedSeconds =
+        ElytraFlightMath.estimateRemainingFlightSeconds(
+            maxDurability, currentDamage, unbreakingLevel);
+    String timeString = ElytraFlightMath.formatTime(estimatedSeconds);
 
     Formatting timeColor = getColorForFlightTime(durabilityPercentage, unbreakingLevel);
     MutableText flightTimeText = Text.literal(timeString).formatted(timeColor);
@@ -49,30 +43,37 @@ public class ElytraInfoTooltip {
             .formatted(Formatting.GRAY));
   }
 
-  private static float calculateUnbreakingMultiplier(int level) {
-    if (level <= 0) return 1.0f;
-    return (float) (level + 1) / (float) (level * 0.25 + 0.75);
-  }
-
-  private static String formatTime(int totalSeconds) {
-    int hours = totalSeconds / 3600;
-    int minutes = (totalSeconds % 3600) / 60;
-    int seconds = totalSeconds % 60;
-
-    if (hours > 0) {
-      return String.format("%d:%02d:%02d", hours, minutes, seconds);
-    } else {
-      return String.format("%d:%02d", minutes, seconds);
+  public static int getUnbreakingLevel(
+      ItemStack itemStack, RegistryWrapper.WrapperLookup registryLookup) {
+    if (registryLookup == null) {
+      return 0;
     }
+    return registryLookup
+        .getOptional(RegistryKeys.ENCHANTMENT)
+        .flatMap(lookup -> lookup.getOptional(Enchantments.UNBREAKING))
+        .map(enchantment -> EnchantmentHelper.getLevel(enchantment, itemStack))
+        .orElse(0);
   }
 
-  private static Formatting getColorForFlightTime(float durabilityPercentage, int unbreakingLevel) {
-    float effectiveDurability = durabilityPercentage * (1 + unbreakingLevel * 0.5f);
+  public static Formatting getColorForFlightTime(float durabilityPercentage, int unbreakingLevel) {
+    float effectiveDurability = durabilityPercentage * (1.0f + unbreakingLevel * 0.5f);
 
     if (effectiveDurability > 0.75f) return Formatting.GREEN;
     if (effectiveDurability > 0.6f) return Formatting.YELLOW;
     if (effectiveDurability > 0.4f) return Formatting.GOLD;
     if (effectiveDurability > 0.25f) return Formatting.RED;
     return Formatting.DARK_RED;
+  }
+
+  public static int getArgbColorForFlightTime(float durabilityPercentage, int unbreakingLevel) {
+    Formatting formatting = getColorForFlightTime(durabilityPercentage, unbreakingLevel);
+    return switch (formatting) {
+      case GREEN -> 0xFF55FF55;
+      case YELLOW -> 0xFFFFFF55;
+      case GOLD -> 0xFFFFAA00;
+      case RED -> 0xFFFF5555;
+      case DARK_RED -> 0xFFAA0000;
+      default -> 0xFFFFFFFF;
+    };
   }
 }

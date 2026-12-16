@@ -1,28 +1,28 @@
 {
   "schemaVersion": 1,
   "depends": {
-    "minecraft": ["1.21.11"],
+    "minecraft": "${minecraft_compatibility}",
     "fabric-api": "*",
     "java": ">=21",
-    "fabricloader": ">=0.18.4",
-    "cloth-config": ">=19.0.147"
+    "fabricloader": ">=0.18.4"
   },
+  "custom": {"modmenu": {"links": {
+    "modmenu.modrinth": "https://modrinth.com/mod/elytra-assistant",
+    "modmenu.curseforge": "https://www.curseforge.com/minecraft/mc-mods/elytra-assistant"
+  }}},
   "icon": "assets/elytraassistant/icon.png",
-  "description": "Automatically swaps to Elytra/Chestplate when taking off or landing + other small Elytra-related things",
+  "description": "Auto-swap Elytra and chestplate, view flight time & HUD stats, get low-durability alerts, auto-swap spare Elytras, and block accidental fireworks.",
   "version": "${version}",
-  "license": "CC0-1.0",
-  "suggests": {"modmenu": ">=15.0.0-beta.3"},
-  "environment": "*",
-  "mixins": [
-    "elytraassistant.mixins.json",
-    {
-      "environment": "client",
-      "config": "elytraassistant.client.mixins.json"
-    }
-  ],
+  "license": "MIT",
+  "suggests": {
+    "modmenu": ">=${modmenu_version}",
+    "cloth-config": ">=${cloth_config_version}"
+  },
+  "environment": "client",
   "contact": {
     "sources": "https://github.com/Xurify/ElytraAssistant",
-    "homepage": "https://xurify.com/projects/minecraft/elytra-assistant"
+    "issues": "https://github.com/Xurify/ElytraAssistant/issues",
+    "homepage": "https://modrinth.com/mod/elytra-assistant"
   },
   "name": "Elytra Assistant",
   "entrypoints": {
