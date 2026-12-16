@@ -47,7 +47,9 @@ public final class ElytraFlightHud {
 
     Minecraft client = Minecraft.getInstance();
     LocalPlayer player = client.player;
-    if (player == null || !player.isFallFlying()) {
+    if (player == null
+        || !player.isFallFlying()
+        || (client.debugEntries != null && client.debugEntries.isOverlayVisible())) {
       return;
     }
 
@@ -101,6 +103,13 @@ public final class ElytraFlightHud {
         anchorY = MARGIN;
       }
     }
+
+    anchorX =
+        Math.max(
+            0, Math.min(screenWidth - scaledWidth, anchorX + displaySettings.flightHudOffsetX));
+    anchorY =
+        Math.max(
+            0, Math.min(screenHeight - scaledHeight, anchorY + displaySettings.flightHudOffsetY));
 
     graphics.pose().pushMatrix();
     graphics.pose().translate(anchorX, anchorY);

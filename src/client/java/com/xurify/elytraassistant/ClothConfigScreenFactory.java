@@ -234,6 +234,34 @@ public final class ClothConfigScreenFactory {
             .build());
     displayCategory.addEntry(
         entryBuilder
+            .startIntSlider(
+                Component.translatable(
+                    "text.autoconfig.elytraassistant.option.displaySettings.flightHudOffsetX"),
+                config.displaySettings.flightHudOffsetX,
+                -300,
+                300)
+            .setDefaultValue(defaults.displaySettings.flightHudOffsetX)
+            .setTooltip(
+                Component.translatable(
+                    "text.autoconfig.elytraassistant.option.displaySettings.flightHudOffsetX.@Tooltip"))
+            .setSaveConsumer(newValue -> config.displaySettings.flightHudOffsetX = newValue)
+            .build());
+    displayCategory.addEntry(
+        entryBuilder
+            .startIntSlider(
+                Component.translatable(
+                    "text.autoconfig.elytraassistant.option.displaySettings.flightHudOffsetY"),
+                config.displaySettings.flightHudOffsetY,
+                -300,
+                300)
+            .setDefaultValue(defaults.displaySettings.flightHudOffsetY)
+            .setTooltip(
+                Component.translatable(
+                    "text.autoconfig.elytraassistant.option.displaySettings.flightHudOffsetY.@Tooltip"))
+            .setSaveConsumer(newValue -> config.displaySettings.flightHudOffsetY = newValue)
+            .build());
+    displayCategory.addEntry(
+        entryBuilder
             .startBooleanToggle(
                 Component.translatable(
                     "text.autoconfig.elytraassistant.option.displaySettings.hudShowSpeed"),

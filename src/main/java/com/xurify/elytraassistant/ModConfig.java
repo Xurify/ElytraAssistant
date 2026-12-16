@@ -52,6 +52,18 @@ public class ModConfig {
       modified = true;
     }
 
+    int clampedOffsetX = clamp(displaySettings.flightHudOffsetX, -300, 300);
+    if (clampedOffsetX != displaySettings.flightHudOffsetX) {
+      displaySettings.flightHudOffsetX = clampedOffsetX;
+      modified = true;
+    }
+
+    int clampedOffsetY = clamp(displaySettings.flightHudOffsetY, -300, 300);
+    if (clampedOffsetY != displaySettings.flightHudOffsetY) {
+      displaySettings.flightHudOffsetY = clampedOffsetY;
+      modified = true;
+    }
+
     double clampedSafeLandingDistance =
         clamp(elytraActivationSettings.safeLandingDistance, 1.0, 8.0);
     if (clampedSafeLandingDistance != elytraActivationSettings.safeLandingDistance) {
@@ -203,6 +215,8 @@ public class ModConfig {
     public boolean showFlightHud = false;
     public HudPosition flightHudPosition = HudPosition.TOP_LEFT;
     public int flightHudScale = 75;
+    public int flightHudOffsetX = 0;
+    public int flightHudOffsetY = 0;
     public boolean hudShowSpeed = true;
     public boolean hudShowAltitude = true;
     public boolean hudShowPitch = true;

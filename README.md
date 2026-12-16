@@ -54,6 +54,7 @@ Open **Mods -> Elytra Assistant -> Configure** via Mod Menu (with Cloth Config i
 | **Show Flight HUD** | `false` | Optional compact flight bar shown while gliding (off by default). |
 | **Flight HUD Position** | `Top Left` | Placement for the flight HUD (`Top Left`, `Top Right`, `Bottom Left`, `Bottom Right`, `Above Hotbar`). |
 | **Flight HUD Scale (%)** | `75` | Size of the compact flight HUD (`50` to `150`). |
+| **Flight HUD Offset X / Y** | `0` / `0` | Horizontal and vertical pixel nudge (`-300` to `300`) to avoid overlapping minimaps or other HUD mods. |
 | **Vertical Velocity Threshold** | `100` | Vertical velocity sensitivity for mid-air activation (`0` to `1000`, divided by `1000`). |
 | **Air Ticks Threshold** | `5` | Minimum ticks in air before landing restore and fall checks apply. |
 | **Minimum Fall Distance** | `3000` | Fall distance before pressing Jump activates Elytra (`0` to `10000`, divided by `1000` blocks). |
