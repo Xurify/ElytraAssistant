@@ -178,6 +178,18 @@ public class ModConfig {
       return translationKey;
     }
 
+    public boolean shouldRestrictFireworkUse(boolean isFallFlying, boolean isWearingElytra) {
+      if (isFallFlying) {
+        return false;
+      }
+
+      return switch (this) {
+        case OFF -> false;
+        case WHILE_WEARING_ELYTRA -> isWearingElytra;
+        case FLIGHT_ONLY -> true;
+      };
+    }
+
     @Override
     public String toString() {
       return translationKey;
