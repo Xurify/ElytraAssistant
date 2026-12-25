@@ -18,17 +18,10 @@ public class DisableFireworkRocket {
                 : InteractionResult.PASS);
 
     UseBlockCallback.EVENT.register(
-        (player, world, hand, hitResult) -> {
-          ItemStack heldItem = player.getItemInHand(hand);
-
-          if (heldItem.getItem() != Items.FIREWORK_ROCKET) {
-            return InteractionResult.PASS;
-          }
-
-          return shouldBlockFireworkUse(player, heldItem)
-              ? InteractionResult.FAIL
-              : InteractionResult.PASS;
-        });
+        (player, world, hand, hitResult) ->
+            shouldBlockFireworkUse(player, player.getItemInHand(hand))
+                ? InteractionResult.FAIL
+                : InteractionResult.PASS);
 
     UseEntityCallback.EVENT.register(
         (player, world, hand, entity, hitResult) ->
@@ -46,10 +39,7 @@ public class DisableFireworkRocket {
       return false;
     }
 
-    return switch (ElytraAssistant.CONFIG.fireworkRockets.restriction) {
-      case OFF -> false;
-      case WHILE_WEARING_ELYTRA -> ElytraSwap.isElytra(player.getItemBySlot(EquipmentSlot.CHEST));
-      case FLIGHT_ONLY -> true;
-    };
+    return ElytraAssistant.CONFIG.fireworkRockets.restriction.shouldRestrictFireworkUse(
+        false, ElytraSwap.isElytra(player.getItemBySlot(EquipmentSlot.CHEST)));
   }
 }
